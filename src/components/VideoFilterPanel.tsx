@@ -128,7 +128,7 @@ export default function VideoFilterPanel({ open, filters, onChange, onClose }: P
           key="panel"
           initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }}
           transition={{ type: "spring", stiffness: 340, damping: 34 }}
-          className="fixed top-[60px] left-0 bottom-0 z-40 w-[290px] flex flex-col bg-white dark:bg-[#161616] border-r border-gray-100 dark:border-white/8 shadow-2xl"
+          className="fixed top-[60px] left-0 bottom-0 z-40 w-[300px] flex flex-col bg-white dark:bg-[#161616] border-r border-gray-100 dark:border-white/8 shadow-2xl"
         >
           {/* ── Header ── */}
           <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-gray-100 dark:border-white/8">

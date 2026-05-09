@@ -54,9 +54,21 @@ interface OpenversePhoto {
 
 // ─── Normalizers ─────────────────────────────────────────────────────────────
 
-function unsplashDesktopUrl(raw: string): string {
-  const sep = raw.includes("?") ? "&" : "?";
-  return `${raw}${sep}w=1920&h=1080&fit=crop&crop=entropy&auto=format&q=85`;
+// Build a clean Pexels CDN URL at a specific width — avoids the pre-compressed
+// ?h=650&w=940 URLs (which cause double-compression when Next.js re-encodes them).
+function pexelsUrl(original: string, width: number): string {
+  const base = original.split("?")[0];
+  return `${base}?auto=compress&cs=tinysrgb&w=${width}&fit=max`;
+}
+
+// Build a clean Unsplash Imgix URL at a specific width — avoids the pre-scaled
+// /regular (1080px) URL which is already lossy-compressed by Unsplash.
+function unsplashUrl(raw: string, width: number, q = 90): string {
+  const base = raw.split("?")[0];
+  // Preserve ixid so Unsplash can track attribution
+  const ixid = raw.match(/ixid=([^&]+)/)?.[1];
+  const id = ixid ? `&ixid=${ixid}` : "";
+  return `${base}?w=${width}&q=${q}&auto=format&fit=crop&crop=entropy${id}`;
 }
 
 function normalizePexels(p: PexelsPhoto): WallpaperPhoto {
@@ -65,7 +77,14 @@ function normalizePexels(p: PexelsPhoto): WallpaperPhoto {
     width: p.width, height: p.height,
     photographerName: p.photographer, photographerUrl: p.photographer_url,
     avgColor: p.avg_color, alt: p.alt || `Photo by ${p.photographer}`,
-    urls: { original: p.src.original, large: p.src.large2x, medium: p.src.large, small: p.src.medium, thumb: p.src.tiny, desktop: p.src.large2x },
+    urls: {
+      original: p.src.original,
+      large:    pexelsUrl(p.src.original, 3840), // modal / download
+      medium:   pexelsUrl(p.src.original, 1600), // grid card — clean 1600px, no double-compress
+      small:    pexelsUrl(p.src.original, 800),
+      thumb:    p.src.tiny,
+      desktop:  pexelsUrl(p.src.original, 1920),
+    },
     pageUrl: p.url,
   };
 }
@@ -76,7 +95,14 @@ function normalizeUnsplash(p: UnsplashPhoto): WallpaperPhoto {
     width: p.width, height: p.height,
     photographerName: p.user.name, photographerUrl: p.user.links.html,
     avgColor: p.color || "#1e293b", alt: p.alt_description || `Photo by ${p.user.name}`,
-    urls: { original: p.urls.raw, large: p.urls.full, medium: p.urls.regular, small: p.urls.small, thumb: p.urls.thumb, desktop: unsplashDesktopUrl(p.urls.raw) },
+    urls: {
+      original: p.urls.raw,
+      large:    unsplashUrl(p.urls.raw, 3840),   // modal / download
+      medium:   unsplashUrl(p.urls.raw, 1600),   // grid card — clean 1600px, no double-compress
+      small:    unsplashUrl(p.urls.raw, 800),
+      thumb:    p.urls.thumb,
+      desktop:  unsplashUrl(p.urls.raw, 1920, 85),
+    },
     pageUrl: p.links.html,
   };
 }
@@ -92,21 +118,25 @@ function normalizeWallhaven(p: WallhavenPhoto): WallpaperPhoto {
     alt: `${p.category} wallpaper`,
     urls: {
       original: p.path, large: p.path,
-      medium: p.thumbs.large, small: p.thumbs.large,
+      medium: p.path, small: p.thumbs.large,
       thumb: p.thumbs.small, desktop: p.path,
     },
     pageUrl: p.url,
   };
 }
 
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replace(/&[a-z]+;/gi, " ").trim();
+}
+
 function normalizeOpenverse(p: OpenversePhoto): WallpaperPhoto {
   return {
     id: `openverse-${p.id}`, source: "openverse",
     width: p.width || 1920, height: p.height || 1080,
-    photographerName: p.creator || "Unknown",
+    photographerName: p.creator ? stripHtml(p.creator) : "Unknown",
     photographerUrl: p.creator_url || "",
     avgColor: "#1e293b",
-    alt: p.title || "Wallpaper",
+    alt: p.title ? stripHtml(p.title) : "Wallpaper",
     urls: {
       original: p.url, large: p.url,
       medium: p.url,
@@ -139,7 +169,7 @@ async function _fetchPexelsCurated(page: number, perPage: number) {
   const p = new URLSearchParams({ page: page.toString(), per_page: perPage.toString() });
   const res = await fetch(
     `https://api.pexels.com/v1/curated?${p}`,
-    { headers: { Authorization: apiKey }, cache: "no-store" }
+    { headers: { Authorization: apiKey }, cache: "no-store", signal: AbortSignal.timeout(8000) }
   );
   if (!res.ok) return EMPTY;
   const data = await res.json();
@@ -165,7 +195,7 @@ async function _fetchPexels(
   if (size && size !== "all") p.set("size", size);
   const res = await fetch(
     `https://api.pexels.com/v1/search?${p}`,
-    { headers: { Authorization: apiKey }, cache: "no-store" }
+    { headers: { Authorization: apiKey }, cache: "no-store", signal: AbortSignal.timeout(8000) }
   );
   if (!res.ok) return EMPTY;
   const data = await res.json();
@@ -201,7 +231,7 @@ async function _fetchUnsplash(
   }
   const res = await fetch(
     `https://api.unsplash.com/search/photos?${p}`,
-    { headers: { Authorization: `Client-ID ${accessKey}` }, cache: "no-store" }
+    { headers: { Authorization: `Client-ID ${accessKey}` }, cache: "no-store", signal: AbortSignal.timeout(8000) }
   );
   if (!res.ok) return EMPTY;
   const data = await res.json();
@@ -259,7 +289,7 @@ async function _fetchWallhaven(
 
   const res = await fetch(
     `https://wallhaven.cc/api/v1/search?${params}`,
-    { headers, cache: "no-store" }
+    { headers, cache: "no-store", signal: AbortSignal.timeout(8000) }
   );
   if (!res.ok) return EMPTY;
   const data = await res.json();
@@ -276,8 +306,8 @@ async function _fetchOpenverse(query: string, page: number, orientation: string)
     page: page.toString(),
     page_size: "20",
     license_type: "all",
-    min_width: "1280",
-    min_height: "720",
+    min_width: "1920",
+    min_height: "1080",
   });
   if (orientation && orientation !== "all" && orientation !== "square") {
     params.set("orientation", orientation);
@@ -289,7 +319,7 @@ async function _fetchOpenverse(query: string, page: number, orientation: string)
 
   const res = await fetch(
     `https://api.openverse.engineering/v1/images/?${params}`,
-    { headers, cache: "no-store" }
+    { headers, cache: "no-store", signal: AbortSignal.timeout(8000) }
   );
   if (!res.ok) return EMPTY;
   const data = await res.json();
@@ -379,6 +409,10 @@ export async function getWallpapers(params: {
     hmp.openverse = openversePage > 0 ? or.hasMore : false;
   }
 
+  // Drop images below minimum resolution so only HD+ images reach the UI
+  const minDim = size === "large" ? 1920 : 1280;
+  photos = photos.filter((p) => Math.max(p.width, p.height) >= minDim);
+
   return {
     photos,
     totalResults,
@@ -390,8 +424,9 @@ export async function getWallpapers(params: {
 
 // ─── SSR cache ────────────────────────────────────────────────────────────────
 
+// Initial page always fetches large-format (≥ 2560px) landscape images for visual impact
 export const getCachedInitialWallpapers = unstable_cache(
-  () => getWallpapers({ query: "", page: 1, perPage: 80, source: "all", orientation: "all" }),
-  ["initial-wallpapers"],
+  () => getWallpapers({ query: "HD 4K wallpaper", page: 1, perPage: 24, source: "all", orientation: "landscape", size: "large" }),
+  ["initial-wallpapers-hd-v3"],
   { revalidate: 3600 }
 );

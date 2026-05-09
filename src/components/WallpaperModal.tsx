@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { WallpaperPhoto, WallpaperUrls, SOURCE_LABELS } from "@/types/wallpaper";
+import { WallpaperPhoto, WallpaperUrls } from "@/types/wallpaper";
 
 interface WallpaperModalProps {
   photo: WallpaperPhoto;
@@ -30,8 +30,12 @@ const STOP_WORDS = new Set([
   "up","down","near","have","has","had","not","but","so","if","than","then",
 ]);
 
+function stripHtml(s: string): string {
+  return s.replace(/<[^>]*>/g, " ").replace(/&[a-z]+;/gi, " ").replace(/\s+/g, " ").trim();
+}
+
 function extractTags(alt: string): string[] {
-  return alt
+  return stripHtml(alt)
     .split(/[\s,.\-–—!?;:()]+/)
     .map((w) => w.toLowerCase().replace(/[^a-z]/g, ""))
     .filter((w) => w.length > 3 && !STOP_WORDS.has(w))
@@ -90,9 +94,20 @@ export default function WallpaperModal({ photo, onClose, onOpen }: WallpaperModa
       if (m.page === 1) setRelatedPhotos(fresh);
       else              setRelatedPhotos((prev) => [...prev, ...fresh]);
 
-      const more = (data.hasMore as boolean) && fresh.length > 0;
-      m.hasMore = more;
-      setRelatedHasMore(more);
+      const apiHasMore = data.hasMore as boolean;
+
+      // If this page was all duplicates but API has more pages, skip to the next
+      // page automatically instead of stopping scroll prematurely (max 20 auto-skips).
+      if (fresh.length === 0 && apiHasMore && m.page < 20) {
+        m.page += 1;
+        m.loading = false;
+        setRelatedLoading(false);
+        loadRelated();
+        return;
+      }
+
+      m.hasMore = apiHasMore;
+      setRelatedHasMore(apiHasMore);
     } catch {
       // AbortError or network error — swallow silently
     } finally {
@@ -186,11 +201,6 @@ export default function WallpaperModal({ photo, onClose, onOpen }: WallpaperModa
     setTimeout(() => setDownloading(null), 1500);
   };
 
-  const sourceName = SOURCE_LABELS[photo.source] ?? photo.source;
-  const sourceBadgeColor =
-    photo.source === "unsplash"
-      ? "bg-secondary/30 border-secondary/40 text-secondary"
-      : "bg-violet-500/30 border-violet-500/40 text-violet-300";
 
   return (
     <motion.div
@@ -223,9 +233,6 @@ export default function WallpaperModal({ photo, onClose, onOpen }: WallpaperModa
         <div className="absolute top-4 left-4 z-20 flex gap-2">
           <span className="px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-white text-xs font-semibold">
             {photo.width} × {photo.height}
-          </span>
-          <span className={`px-3 py-1 rounded-full backdrop-blur-md border text-xs font-semibold ${sourceBadgeColor}`}>
-            {sourceName}
           </span>
         </div>
 
@@ -410,9 +417,10 @@ function RelatedPhotoCard({ photo, onOpen }: { photo: WallpaperPhoto; onOpen: (p
       className="relative aspect-video rounded-xl overflow-hidden bg-slate-100 dark:bg-white/5 group cursor-pointer block w-full"
     >
       <Image
-        src={photo.urls.small}
+        src={photo.urls.medium}
         alt={photo.alt}
         fill
+        quality={85}
         className="object-cover transition-transform duration-300 group-hover:scale-105"
         sizes="(max-width: 640px) 50vw, 25vw"
       />

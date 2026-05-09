@@ -3,7 +3,7 @@
 import { useState, memo } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { WallpaperPhoto, SOURCE_LABELS, SOURCE_COLORS } from "@/types/wallpaper";
+import { WallpaperPhoto } from "@/types/wallpaper";
 
 interface WallpaperCardProps {
   photo: WallpaperPhoto;
@@ -46,7 +46,7 @@ function WallpaperCard({ photo, onClick }: WallpaperCardProps) {
           Using a plain <img> avoids Next.js hostname-allowlist errors for those sources. */}
       {photo.source === "openverse" ? (
         <img
-          src={photo.urls.small}
+          src={photo.urls.medium}
           alt={photo.alt}
           loading="lazy"
           className={imgClass}
@@ -55,14 +55,15 @@ function WallpaperCard({ photo, onClick }: WallpaperCardProps) {
         />
       ) : (
         <Image
-          src={photo.urls.small}
+          src={photo.urls.medium}
           alt={photo.alt}
           width={photo.width}
           height={photo.height}
           loading="lazy"
+          quality={90}
           className={imgClass}
           onLoad={() => setImageLoaded(true)}
-          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+          sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, 25vw"
         />
       )}
 
@@ -104,9 +105,6 @@ function WallpaperCard({ photo, onClick }: WallpaperCardProps) {
         <div className="absolute top-3 left-3 flex flex-col gap-1">
           <span className="px-2 py-0.5 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-white text-xs font-medium">
             {photo.width >= 3840 ? "4K" : photo.width >= 1920 ? "FHD" : "HD"}
-          </span>
-          <span className={`px-2 py-0.5 rounded-full backdrop-blur-md border text-white text-xs font-medium ${SOURCE_COLORS[photo.source]}`}>
-            {SOURCE_LABELS[photo.source]}
           </span>
         </div>
       </div>

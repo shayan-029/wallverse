@@ -108,7 +108,7 @@ async function _fetchPexelsVideos(
   if (maxDuration && maxDuration < 300) p.set("max_duration", maxDuration.toString());
   const res = await fetch(
     `https://api.pexels.com/videos/search?${p}`,
-    { headers: { Authorization: key }, cache: "no-store" },
+    { headers: { Authorization: key }, cache: "no-store", signal: AbortSignal.timeout(8000) },
   );
   if (!res.ok) return EMPTY;
   const data = await res.json();
@@ -126,7 +126,7 @@ async function _fetchPexelsPopularVideos(page: number, perPage: number) {
   const p = new URLSearchParams({ page: page.toString(), per_page: perPage.toString() });
   const res = await fetch(
     `https://api.pexels.com/videos/popular?${p}`,
-    { headers: { Authorization: key }, cache: "no-store" },
+    { headers: { Authorization: key }, cache: "no-store", signal: AbortSignal.timeout(8000) },
   );
   if (!res.ok) return EMPTY;
   const data = await res.json();
@@ -155,7 +155,7 @@ async function _fetchPixabayVideos(
   if (orientation === "landscape") params.set("min_width", "1280");
   if (orientation === "portrait")  params.set("min_height", "1280");
 
-  const res = await fetch(`https://pixabay.com/api/videos/?${params}`, { cache: "no-store" });
+  const res = await fetch(`https://pixabay.com/api/videos/?${params}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
   if (!res.ok) return EMPTY;
   const data = await res.json();
   const hits = (data.hits as PixabayVideoHit[]) || [];
@@ -241,7 +241,7 @@ export async function getVideos(params: {
 // ─── SSR cache ────────────────────────────────────────────────────────────────
 
 export const getCachedInitialVideos = unstable_cache(
-  () => getVideos({ query: "", page: 1, perPage: 80, source: "all", orientation: "all" }),
+  () => getVideos({ query: "", page: 1, perPage: 24, source: "all", orientation: "all" }),
   ["initial-videos"],
   { revalidate: 1800 },
 );

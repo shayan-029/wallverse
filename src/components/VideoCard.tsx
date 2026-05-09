@@ -2,7 +2,7 @@
 
 import { memo, useRef, useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
-import { VideoItem, VIDEO_SOURCE_LABELS, VIDEO_SOURCE_COLORS } from "@/types/video";
+import { VideoItem } from "@/types/video";
 
 interface VideoCardProps {
   video: VideoItem;
@@ -169,9 +169,6 @@ function VideoCard({ video, onClick }: VideoCardProps) {
         <span className="px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white text-xs font-medium flex items-center gap-1">
           <PlayIcon size={8} />
           {fmt(video.duration)}
-        </span>
-        <span className={`px-2 py-0.5 rounded-full backdrop-blur-md border text-white text-xs font-medium ${VIDEO_SOURCE_COLORS[video.source]}`}>
-          {VIDEO_SOURCE_LABELS[video.source]}
         </span>
       </div>
     </motion.div>

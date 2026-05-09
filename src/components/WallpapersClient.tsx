@@ -106,7 +106,7 @@ export default function WallpapersClient({ initialPhotos, initialHasMore }: Prop
   const [filterOpen, setFilterOpen] = useState(false);
   const [filters, setFilters] = useState<WallpaperFilters>({
     orientation: "landscape",
-    size: "all",
+    size: "large",   // default: show ≥2560px HD/4K images on first visit
     color: "all",
     color2: "all",
   });
@@ -160,7 +160,7 @@ export default function WallpapersClient({ initialPhotos, initialHasMore }: Prop
     try {
       const m = metaRef.current;
       const params = new URLSearchParams({
-        query: q, per_page: "80", source: src, orientation: orient,
+        query: q, per_page: "24", source: src, orientation: orient,
         color: m.color, color2: m.color2, size: m.size,
       });
       ALL_SOURCES.forEach((s) => params.set(`${s}Page`, String(pages[s] ?? 0)));
@@ -291,10 +291,16 @@ export default function WallpapersClient({ initialPhotos, initialHasMore }: Prop
   // ── Handlers ──────────────────────────────────────────────────────────────
 
   const handleCategoryClick = useCallback((categoryId: string) => {
-    setActiveCategory(categoryId);
-    setQuery(CATEGORY_QUERY_MAP[categoryId] ?? categoryId);
-    setSearchInput("");
-  }, []);
+    if (categoryId === activeCategory) {
+      setActiveCategory("");
+      setQuery("");
+      setSearchInput("");
+    } else {
+      setActiveCategory(categoryId);
+      setQuery(CATEGORY_QUERY_MAP[categoryId] ?? categoryId);
+      setSearchInput("");
+    }
+  }, [activeCategory]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -352,7 +358,7 @@ export default function WallpapersClient({ initialPhotos, initialHasMore }: Prop
       {/* ── Content shifts right when filter panel is open ───────────────── */}
       <div
         className="transition-[margin-left] duration-300 ease-in-out"
-        style={{ marginLeft: filterOpen ? 280 : 0 }}
+        style={{ marginLeft: filterOpen ? 300 : 0 }}
       >
 
       {/* ── Sticky filter bar ─────────────────────────────────────────────── */}
@@ -462,7 +468,7 @@ export default function WallpapersClient({ initialPhotos, initialHasMore }: Prop
               Stunning Free Wallpapers
             </h1>
             <p className="text-gray-400 dark:text-gray-400 text-lg max-w-2xl leading-relaxed">
-              Millions of high-resolution wallpapers from Pexels, Unsplash, Wallhaven &amp; more — free to download.
+              Millions of high-resolution wallpapers — free to download and use.
             </p>
           </motion.div>
         </div>
@@ -526,16 +532,7 @@ export default function WallpapersClient({ initialPhotos, initialHasMore }: Prop
       <footer className="border-t border-gray-100 dark:border-white/5 mt-4">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="text-base font-bold text-gray-800 dark:text-white">WallVerse</span>
-          <p className="text-gray-400 text-sm">
-            Photos from{" "}
-            <a href="https://www.pexels.com" target="_blank" rel="noopener noreferrer" className="hover:underline text-gray-600 dark:text-gray-300">Pexels</a>
-            {", "}
-            <a href="https://unsplash.com" target="_blank" rel="noopener noreferrer" className="hover:underline text-gray-600 dark:text-gray-300">Unsplash</a>
-            {", "}
-            <a href="https://wallhaven.cc" target="_blank" rel="noopener noreferrer" className="hover:underline text-gray-600 dark:text-gray-300">Wallhaven</a>
-            {" & "}
-            <a href="https://openverse.org" target="_blank" rel="noopener noreferrer" className="hover:underline text-gray-600 dark:text-gray-300">Openverse</a>
-          </p>
+          <p className="text-gray-400 text-sm">Free wallpapers for personal &amp; commercial use</p>
         </div>
       </footer>
 

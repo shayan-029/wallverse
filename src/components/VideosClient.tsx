@@ -64,6 +64,21 @@ const VIDEO_CATEGORIES = [
 
 const VIDEO_CATEGORY_QUERY_MAP = Object.fromEntries(VIDEO_CATEGORIES.map((c) => [c.id, c.query]));
 
+// Rotation pool for unlimited default-browse scroll — cycles when popular sources run dry
+const AUTO_QUERIES = [
+  "nature landscape",
+  "city night",
+  "ocean waves",
+  "mountains peak",
+  "people portrait",
+  "animals wildlife",
+  "travel adventure",
+  "technology digital",
+  "abstract colorful",
+  "space stars",
+  "sunset sky",
+  "forest rain",
+];
 
 export default function VideosClient({ initialVideos, initialHasMore }: Props) {
   const [videos, setVideos]             = useState<VideoItem[]>(initialVideos);
@@ -87,11 +102,16 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
   const abortRef   = useRef<AbortController | null>(null);
   const categoryScrollRef = useRef<HTMLDivElement>(null);
 
+  const autoQueryIdxRef   = useRef(0);
+  const autoQueryRef      = useRef("");
+  const autoFailStreakRef = useRef(0);
+
   const metaRef = useRef({
     hasMore: initialHasMore,
     loadingMore: false,
     loading: false,
     query: "",
+    activeCategory: "",
     source: "all" as VideoSourceFilter,
     orientation: "all" as VideoOrientationFilter,
     minDuration: 0,
@@ -100,7 +120,7 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
   });
   useEffect(() => {
     metaRef.current = {
-      hasMore, loadingMore, loading, query, source: "all",
+      hasMore, loadingMore, loading, query, activeCategory, source: "all",
       orientation: videoFilters.orientation,
       minDuration: videoFilters.minDuration,
       maxDuration: videoFilters.maxDuration,
@@ -129,7 +149,7 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
     try {
       const m = metaRef.current;
       const params = new URLSearchParams({
-        query: q, per_page: "80", source: src, orientation: orient,
+        query: q, per_page: "24", source: src, orientation: orient,
         resolution: m.resolution,
         minDuration: m.minDuration.toString(),
         maxDuration: m.maxDuration.toString(),
@@ -164,12 +184,28 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
     }
   }, []);
 
-  // ── Advance one page ───────────────────────────────────────────────────────
+  // ── Advance one page (or rotate to next auto-query in default browse) ────────
 
   const loadNextPage = useCallback(() => {
     const m = metaRef.current;
-    if (!m.hasMore || m.loadingMore || m.loading) return;
+    if (m.loadingMore || m.loading) return;
 
+    if (!m.hasMore) {
+      // Default browse ran dry — silently rotate to next category query
+      if (!m.query && !m.activeCategory && autoFailStreakRef.current < AUTO_QUERIES.length) {
+        autoFailStreakRef.current += 1;
+        const nextQuery = AUTO_QUERIES[autoQueryIdxRef.current % AUTO_QUERIES.length];
+        autoQueryIdxRef.current += 1;
+        autoQueryRef.current = nextQuery;
+        pagesRef.current   = makePages(1);
+        hasMoreRef.current = makeHasMore(true);
+        setHasMore(true);
+        fetchVideos(nextQuery, makePages(1), true, "all", m.orientation as VideoOrientationFilter);
+      }
+      return;
+    }
+
+    const effectiveQuery = m.query || autoQueryRef.current;
     const activeSrcs = m.source === "all" ? ALL_VIDEO_SOURCES : [m.source as string];
     const pages: Record<string, number> = {};
     for (const s of activeSrcs) {
@@ -180,45 +216,41 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
         pages[s] = 0;
       }
     }
-
     metaRef.current.loadingMore = true;
-    fetchVideos(m.query, pages, true, m.source, m.orientation as VideoOrientationFilter);
+    fetchVideos(effectiveQuery, pages, true, m.source, m.orientation as VideoOrientationFilter);
   }, [fetchVideos]);
 
-  // ── Window scroll — same approach as wallpapers ───────────────────────────
+  // ── IntersectionObserver — fires when sentinel enters viewport preload zone ──
 
-  const checkAndLoad = useCallback(() => {
+  useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
-    const { top } = sentinel.getBoundingClientRect();
-    if (top <= window.innerHeight * 2.5) loadNextPage();
+    const observer = new IntersectionObserver(
+      ([entry]) => { if (entry.isIntersecting) loadNextPage(); },
+      { rootMargin: "2000px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
   }, [loadNextPage]);
 
+  // ── Post-fetch re-check — auto-fills the viewport after each page loads ──
+  // IntersectionObserver only fires on boundary-cross, not while element stays
+  // inside the zone. This effect re-calls loadNextPage after every completed
+  // fetch so the page keeps filling until the sentinel is truly off-screen.
+
+  const wasLoadingMore = useRef(false);
   useEffect(() => {
-    const onScroll = () => checkAndLoad();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [checkAndLoad]);
-
-  // ── Re-check after each fetch ─────────────────────────────────────────────
-
-  const fetchJustFinished = useRef(false);
-  useEffect(() => {
-    if (loadingMore || loading) { fetchJustFinished.current = true; return; }
-    if (!fetchJustFinished.current) return;
-    fetchJustFinished.current = false;
-    const raf = requestAnimationFrame(checkAndLoad);
-    return () => cancelAnimationFrame(raf);
-  }, [loadingMore, loading, checkAndLoad]);
-
-  // ── Initial preload ────────────────────────────────────────────────────────
-
-  const checkAndLoadRef = useRef(checkAndLoad);
-  checkAndLoadRef.current = checkAndLoad;
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => checkAndLoadRef.current());
-    return () => cancelAnimationFrame(raf);
-  }, []);
+    if (loadingMore) { wasLoadingMore.current = true; return; }
+    if (!wasLoadingMore.current) return;
+    wasLoadingMore.current = false;
+    const id = requestAnimationFrame(() => {
+      const sentinel = sentinelRef.current;
+      if (!sentinel) return;
+      const { top } = sentinel.getBoundingClientRect();
+      if (top <= window.innerHeight * 3) loadNextPage();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [loadingMore, loadNextPage]);
 
   // ── Category scroll arrows ─────────────────────────────────────────────────
 
@@ -254,6 +286,9 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
     pagesRef.current   = makePages(1);
     hasMoreRef.current = makeHasMore(true);
     seenIdsRef.current = new Set();
+    autoQueryRef.current      = "";
+    autoQueryIdxRef.current   = 0;
+    autoFailStreakRef.current  = 0;
 
     setVideos([]);
     setHasMore(true);
@@ -276,18 +311,33 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
+  const resetAutoQuery = () => {
+    autoQueryRef.current     = "";
+    autoQueryIdxRef.current  = 0;
+    autoFailStreakRef.current = 0;
+  };
+
   const handleCategoryClick = useCallback((id: string) => {
-    setActiveCategory(id);
-    setQuery(VIDEO_CATEGORY_QUERY_MAP[id] ?? id);
-    setSearchInput("");
-  }, []);
+    resetAutoQuery();
+    if (id === activeCategory) {
+      setActiveCategory("");
+      setQuery("");
+      setSearchInput("");
+    } else {
+      setActiveCategory(id);
+      setQuery(VIDEO_CATEGORY_QUERY_MAP[id] ?? id);
+      setSearchInput("");
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCategory]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (searchInput.trim()) { setQuery(searchInput.trim()); setActiveCategory(""); }
+    if (searchInput.trim()) { resetAutoQuery(); setQuery(searchInput.trim()); setActiveCategory(""); }
   };
 
   const handleSearchClear = () => {
+    resetAutoQuery();
     setSearchInput("");
     setActiveCategory("");
     setQuery("");
@@ -315,7 +365,7 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
       {/* ── Content shifts right when filter panel is open ───────────────── */}
       <div
         className="transition-[margin-left] duration-300 ease-in-out"
-        style={{ marginLeft: filterOpen ? 280 : 0 }}
+        style={{ marginLeft: filterOpen ? 300 : 0 }}
       >
 
       {/* ── Sticky filter bar ─────────────────────────────────────────────── */}
@@ -422,7 +472,7 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
               Stunning Free Videos
             </h1>
             <p className="text-gray-400 dark:text-gray-400 text-lg max-w-2xl leading-relaxed">
-              Explore millions of cinematic stock videos from Pexels &amp; Pixabay — free to download and use.
+              Explore millions of cinematic stock videos — free to download and use.
             </p>
           </motion.div>
         </div>
@@ -480,7 +530,7 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
                     <p className="text-gray-400 text-sm">Loading more videos…</p>
                   </div>
                 )}
-                {!hasMore && stableVideos.length > 0 && (
+                {!hasMore && stableVideos.length > 0 && (query || activeCategory) && (
                   <p className="text-gray-400 text-sm">You&apos;ve seen all videos</p>
                 )}
               </div>
@@ -493,12 +543,7 @@ export default function VideosClient({ initialVideos, initialHasMore }: Props) {
       <footer className="border-t border-gray-100 dark:border-white/5 mt-4">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="text-base font-bold text-gray-800 dark:text-white">WallVerse</span>
-          <p className="text-gray-400 text-sm">
-            Videos from{" "}
-            <a href="https://www.pexels.com/videos" target="_blank" rel="noopener noreferrer" className="hover:underline text-gray-600 dark:text-gray-300">Pexels</a>
-            {" & "}
-            <a href="https://pixabay.com/videos" target="_blank" rel="noopener noreferrer" className="hover:underline text-gray-600 dark:text-gray-300">Pixabay</a>
-          </p>
+          <p className="text-gray-400 text-sm">Free stock videos for personal &amp; commercial use</p>
         </div>
       </footer>
 
